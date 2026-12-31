@@ -1,0 +1,790 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AgriSense – IoT Smart Garden Dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+  <style>
+    /* ════════════════════════════════════════════════════════
+       CSS RESET & VARIABEL DESAIN
+       ════════════════════════════════════════════════════════ */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg:        #F4F7F5;
+      --card:      #FFFFFF;
+      --border:    #E2E8F0;
+      --green:     #10B981;
+      --green-bg:  #ECFDF5;
+      --blue:      #2563EB;
+      --blue-bg:   #EFF6FF;
+      --orange:    #F59E0B;
+      --orange-bg: #FFFBEB;
+      --red:       #EF4444;
+      --red-bg:    #FEF2F2;
+      --text:      #1E293B;
+      --text-sub:  #64748B;
+      --radius:    16px;
+      --shadow:    0 1px 3px rgba(0,0,0,.06), 0 1px 2px rgba(0,0,0,.04);
+    }
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      min-height: 100vh;
+    }
+
+    /* ════════ HEADER ════════ */
+    .header {
+      background: linear-gradient(135deg, #065F46 0%, #047857 50%, #10B981 100%);
+      color: #fff;
+      padding: 20px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      box-shadow: 0 4px 20px rgba(0,0,0,.15);
+    }
+    .header-left { display: flex; align-items: center; gap: 14px; }
+    .logo-icon {
+      width: 44px; height: 44px;
+      background: rgba(255,255,255,.2);
+      border-radius: 12px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 24px;
+    }
+    .logo-text h1 { font-size: 1.5rem; font-weight: 700; letter-spacing: -.5px; }
+    .logo-text span { font-size: .75rem; opacity: .85; }
+    .header-right { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+    .conn-badge {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 6px 14px; border-radius: 50px;
+      font-size: .78rem; font-weight: 600;
+      background: rgba(255,255,255,.18);
+    }
+    .conn-dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: #4ADE80;
+      animation: pulse-dot 2s infinite;
+    }
+    @keyframes pulse-dot { 0%, 100% { opacity: 1; } 50% { opacity: .4; } }
+    .last-update { font-size: .78rem; opacity: .85; }
+
+    /* ════════ MODE TOGGLE ════════ */
+    .mode-toggle {
+      display: flex; align-items: center; gap: 10px;
+      background: rgba(255,255,255,.15);
+      padding: 6px 16px; border-radius: 50px;
+    }
+    .mode-toggle span { font-size: .78rem; font-weight: 600; }
+    .switch { position: relative; width: 52px; height: 28px; cursor: pointer; }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .slider {
+      position: absolute; inset: 0;
+      background: var(--orange);
+      border-radius: 28px;
+      transition: .3s;
+    }
+    .slider::before {
+      content: '';
+      position: absolute; left: 3px; top: 3px;
+      width: 22px; height: 22px;
+      background: #fff; border-radius: 50%;
+      transition: .3s;
+    }
+    .switch input:checked + .slider { background: var(--green); }
+    .switch input:checked + .slider::before { transform: translateX(24px); }
+    .mode-label { font-size: .82rem; font-weight: 700; min-width: 60px; }
+    .mode-label.auto { color: #A7F3D0; }
+    .mode-label.manual { color: #FDE68A; }
+
+    /* ════════ CONTAINER & BENTO GRID ════════ */
+    .container { max-width: 1280px; margin: 0 auto; padding: 24px 16px; }
+    .bento-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 20px;
+      margin-bottom: 24px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 24px;
+      box-shadow: var(--shadow);
+      transition: box-shadow .2s;
+    }
+    .card:hover { box-shadow: 0 4px 12px rgba(0,0,0,.08); }
+    .card-header {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 16px;
+    }
+    .card-title {
+      font-size: .85rem; font-weight: 600;
+      color: var(--text-sub); text-transform: uppercase;
+      letter-spacing: .5px;
+    }
+    .card-icon {
+      width: 36px; height: 36px; border-radius: 10px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 18px;
+    }
+    .card-value { font-size: 2.4rem; font-weight: 800; letter-spacing: -1px; }
+    .card-unit { font-size: 1rem; font-weight: 400; color: var(--text-sub); }
+
+    /* ════════ PROGRESS BAR ════════ */
+    .progress-track {
+      width: 100%; height: 10px; background: #E2E8F0;
+      border-radius: 10px; margin-top: 12px; overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%; border-radius: 10px;
+      transition: width .6s ease, background .3s;
+    }
+
+    /* ════════ BADGE ════════ */
+    .badge {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 4px 10px; border-radius: 50px;
+      font-size: .72rem; font-weight: 700;
+    }
+    .badge-green  { background: var(--green-bg); color: #047857; }
+    .badge-blue   { background: var(--blue-bg);  color: var(--blue); }
+    .badge-orange { background: var(--orange-bg); color: #B45309; }
+    .badge-red    { background: var(--red-bg);    color: var(--red); }
+
+    /* ════════ WATER TANK VISUAL ════════ */
+    .tank-visual {
+      width: 100%; height: 100px; background: #F1F5F9;
+      border-radius: 12px; position: relative;
+      overflow: hidden; margin-top: 12px;
+      border: 2px solid var(--border);
+    }
+    .tank-water {
+      position: absolute; bottom: 0; left: 0; right: 0;
+      background: linear-gradient(180deg, #60A5FA, #2563EB);
+      transition: height .6s ease;
+      border-radius: 0 0 10px 10px;
+    }
+    .tank-water.low {
+      background: linear-gradient(180deg, #FCA5A5, #EF4444);
+    }
+    .tank-label {
+      position: absolute; inset: 0;
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 800; font-size: 1.1rem; color: #1E293B;
+      text-shadow: 0 0 8px rgba(255,255,255,.8);
+      z-index: 2;
+    }
+
+    /* ════════ PANEL 2-COL ════════ */
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 20px;
+      margin-bottom: 24px;
+    }
+
+    /* ════════ ML STATUS PANEL ════════ */
+    .ml-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    .ml-item {
+      background: #F8FAFC; border-radius: 12px;
+      padding: 16px; text-align: center;
+    }
+    .ml-item-label { font-size: .75rem; color: var(--text-sub); margin-bottom: 4px; }
+    .ml-item-value { font-size: 1.5rem; font-weight: 800; }
+
+    /* ════════ CONTROL PANEL ════════ */
+    .btn-group { display: flex; gap: 10px; margin-bottom: 16px; }
+    .btn {
+      flex: 1; padding: 14px 20px; border: none; border-radius: 12px;
+      font-size: .9rem; font-weight: 700; cursor: pointer;
+      transition: all .2s; display: flex;
+      align-items: center; justify-content: center; gap: 8px;
+    }
+    .btn:disabled {
+      opacity: .4; cursor: not-allowed; filter: grayscale(.6);
+    }
+    .btn-on {
+      background: linear-gradient(135deg, #10B981, #059669);
+      color: #fff;
+    }
+    .btn-on:not(:disabled):hover { transform: translateY(-2px); box-shadow: 0 4px 14px rgba(16,185,129,.4); }
+    .btn-off {
+      background: linear-gradient(135deg, #EF4444, #DC2626);
+      color: #fff;
+    }
+    .btn-off:not(:disabled):hover { transform: translateY(-2px); box-shadow: 0 4px 14px rgba(239,68,68,.4); }
+
+    .upload-area {
+      border: 2px dashed var(--border);
+      border-radius: 12px;
+      padding: 20px; text-align: center;
+      transition: border-color .2s, background .2s;
+    }
+    .upload-area:hover { border-color: var(--green); background: var(--green-bg); }
+    .upload-area input[type=file] { display: none; }
+    .upload-area label {
+      cursor: pointer; font-weight: 600; color: var(--green);
+      font-size: .88rem;
+    }
+    .btn-retrain {
+      margin-top: 10px; width: 100%;
+      background: linear-gradient(135deg, var(--blue), #1D4ED8);
+      color: #fff;
+    }
+    .btn-retrain:not(:disabled):hover { transform: translateY(-2px); box-shadow: 0 4px 14px rgba(37,99,235,.4); }
+    .retrain-msg {
+      margin-top: 8px; font-size: .82rem; padding: 8px 12px;
+      border-radius: 8px; display: none;
+    }
+
+    /* ════════ FULL WIDTH CARDS ════════ */
+    .full-card { margin-bottom: 24px; }
+    .chart-wrap { position: relative; height: 300px; }
+
+    /* ════════ TABLE ════════ */
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: .82rem; }
+    thead th {
+      background: #F8FAFC; color: var(--text-sub);
+      padding: 12px 14px; text-align: left; font-weight: 700;
+      border-bottom: 2px solid var(--border);
+      white-space: nowrap;
+      position: sticky; top: 0;
+    }
+    tbody td {
+      padding: 10px 14px; border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    tbody tr:hover { background: #F8FAFC; }
+    .pump-on { color: var(--green); font-weight: 700; }
+    .pump-off { color: var(--red); font-weight: 700; }
+
+    .btn-export {
+      background: var(--green); color: #fff;
+      padding: 10px 20px; border-radius: 10px;
+      text-decoration: none; font-weight: 700;
+      font-size: .85rem; display: inline-flex;
+      align-items: center; gap: 6px;
+      transition: all .2s;
+    }
+    .btn-export:hover { background: #059669; transform: translateY(-1px); }
+
+    /* ════════ RESPONSIVE ════════ */
+    @media (max-width: 900px) {
+      .bento-grid { grid-template-columns: 1fr; }
+      .grid-2 { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 600px) {
+      .header { padding: 14px 16px; }
+      .logo-text h1 { font-size: 1.2rem; }
+      .card { padding: 18px; }
+      .card-value { font-size: 1.8rem; }
+      .ml-grid { grid-template-columns: 1fr; }
+    }
+
+    /* ════════ SKELETON ANIMATION ════════ */
+    @keyframes shimmer {
+      0% { background-position: -400px 0; }
+      100% { background-position: 400px 0; }
+    }
+    .skeleton {
+      background: linear-gradient(90deg, #E2E8F0 25%, #F1F5F9 50%, #E2E8F0 75%);
+      background-size: 400px 100%;
+      animation: shimmer 1.5s infinite;
+      border-radius: 8px;
+    }
+
+    /* ════════ FOOTER ════════ */
+    .footer {
+      text-align: center; padding: 20px;
+      color: var(--text-sub); font-size: .78rem;
+    }
+  </style>
+</head>
+<body>
+
+<!-- ══════════════════════ HEADER ══════════════════════ -->
+<header class="header">
+  <div class="header-left">
+    <div class="logo-icon">🌱</div>
+    <div class="logo-text">
+      <h1>AgriSense</h1>
+      <span>IoT Smart Garden · Decision Tree ML</span>
+    </div>
+  </div>
+  <div class="header-right">
+    <div class="conn-badge">
+      <div class="conn-dot" id="connDot"></div>
+      <span id="connLabel">ESP32 Live</span>
+    </div>
+    <div class="last-update" id="lastUpdate">Memuat...</div>
+    <div class="mode-toggle">
+      <span>Manual</span>
+      <label class="switch">
+        <input type="checkbox" id="modeSwitch" checked />
+        <span class="slider"></span>
+      </label>
+      <span>Auto</span>
+      <span class="mode-label auto" id="modeLabel">AUTO</span>
+    </div>
+  </div>
+</header>
+
+<div class="container">
+
+  <!-- ══════════════════════ SENSOR CARDS ══════════════════════ -->
+  <section class="bento-grid">
+
+    <!-- Kelembapan Tanah -->
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">Kelembapan Tanah</span>
+        <div class="card-icon" style="background:#ECFDF5;">💧</div>
+      </div>
+      <div>
+        <span class="card-value" id="soilVal">--</span>
+        <span class="card-unit">%</span>
+      </div>
+      <span class="badge badge-green" id="soilBadge">Memuat...</span>
+      <div class="progress-track">
+        <div class="progress-fill" id="soilBar" style="width:0%;background:var(--green);"></div>
+      </div>
+    </div>
+
+    <!-- Suhu Lingkungan -->
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">Suhu Lingkungan</span>
+        <div class="card-icon" style="background:#FEF3C7;">🌡️</div>
+      </div>
+      <div>
+        <span class="card-value" id="tempVal">--</span>
+        <span class="card-unit">°C</span>
+      </div>
+      <span class="badge" id="tempBadge">Memuat...</span>
+    </div>
+
+    <!-- Tangki Air -->
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">Tangki Air 3 Liter</span>
+        <div class="card-icon" style="background:#EFF6FF;">🪣</div>
+      </div>
+      <div>
+        <span class="card-value" id="waterVal">--</span>
+        <span class="card-unit">%</span>
+      </div>
+      <div id="waterCycles" style="font-size:.85rem;color:var(--text-sub);margin-top:4px;">
+        Sisa: <strong>-</strong> siklus (500ml/siklus)
+      </div>
+      <div class="tank-visual">
+        <div class="tank-water" id="tankWater" style="height:0%;"></div>
+        <div class="tank-label" id="tankLabel">--%</div>
+      </div>
+      <div style="margin-top:10px;">
+        <span class="badge badge-green" id="dryRunBadge">🛡️ Anti-Dry Run Siaga</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ══════════════════════ ML STATUS & KONTROL ══════════════════════ -->
+  <section class="grid-2">
+
+    <!-- Panel ML & Pompa -->
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">🤖 Status ML & Siklus Presisi</span>
+        <span class="badge badge-blue" id="mlAccBadge">Akurasi: --%</span>
+      </div>
+      <div class="ml-grid">
+        <div class="ml-item">
+          <div class="ml-item-label">Keputusan ML</div>
+          <div class="ml-item-value" id="mlDecision" style="color:var(--blue);">--</div>
+        </div>
+        <div class="ml-item">
+          <div class="ml-item-label">Status Pompa</div>
+          <div class="ml-item-value" id="pumpStatus">--</div>
+        </div>
+        <div class="ml-item">
+          <div class="ml-item-label">Mode Aktif</div>
+          <div class="ml-item-value" id="activeMode" style="color:var(--green);">--</div>
+        </div>
+        <div class="ml-item">
+          <div class="ml-item-label">Siklus Tersisa</div>
+          <div class="ml-item-value" id="cyclesLeft" style="color:var(--blue);">--</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Panel Kontrol Manual -->
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">🎮 Panel Kontrol Manual</span>
+        <span class="badge badge-orange" id="controlBadge">Mode: AUTO</span>
+      </div>
+      <div class="btn-group">
+        <button class="btn btn-on" id="btnPumpOn" disabled onclick="sendControl('ON')">
+          ⚡ Nyalakan Pompa
+        </button>
+        <button class="btn btn-off" id="btnPumpOff" disabled onclick="sendControl('OFF')">
+          🛑 Matikan Pompa
+        </button>
+      </div>
+      <hr style="border:none;border-top:1px solid var(--border);margin:16px 0;" />
+      <div class="card-header" style="margin-bottom:10px;">
+        <span class="card-title" style="font-size:.8rem;">📊 Upload CSV & Retrain Model</span>
+      </div>
+      <div class="upload-area" id="uploadArea">
+        <label for="csvFile">📁 Klik atau Seret File CSV ke Sini</label>
+        <input type="file" id="csvFile" accept=".csv" />
+        <div style="font-size:.72rem;color:var(--text-sub);margin-top:6px;">
+          Kolom wajib: soil_moisture, temperature, label_siram
+        </div>
+      </div>
+      <button class="btn btn-retrain" id="btnRetrain" onclick="retrainModel()" disabled>
+        🔄 Latih Ulang Model ML
+      </button>
+      <div class="retrain-msg" id="retrainMsg"></div>
+    </div>
+  </section>
+
+  <!-- ══════════════════════ CHART ══════════════════════ -->
+  <div class="card full-card">
+    <div class="card-header">
+      <span class="card-title">📈 Tren Real-Time · Kelembapan & Suhu</span>
+      <span class="badge badge-blue">15 Data Terakhir</span>
+    </div>
+    <div class="chart-wrap">
+      <canvas id="trendChart"></canvas>
+    </div>
+  </div>
+
+  <!-- ══════════════════════ TABLE ══════════════════════ -->
+  <div class="card full-card">
+    <div class="card-header">
+      <span class="card-title">🗃️ Riwayat Data · MySQL</span>
+      <a href="/download-csv" class="btn-export">📥 Ekspor ke CSV / Excel</a>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Waktu</th>
+            <th>Kelembapan (%)</th>
+            <th>Suhu (°C)</th>
+            <th>Air (%)</th>
+            <th>Mode</th>
+            <th>ML</th>
+            <th>Pompa</th>
+          </tr>
+        </thead>
+        <tbody id="historyBody">
+          <tr><td colspan="8" style="text-align:center;color:var(--text-sub);">Memuat data...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<footer class="footer">
+  &copy; 2026 AgriSense · IoT Smart Garden with Machine Learning &middot; Built with Flask &amp; Scikit-Learn
+</footer>
+
+<!-- ══════════════════════════════════════════════════════════
+     JAVASCRIPT  –  FETCH API, CHART.JS, KONTROL
+     ══════════════════════════════════════════════════════════ -->
+<script>
+// ─── Konfigurasi ──────────────────────────────────────────
+const API_BASE      = '';
+const REFRESH_MS    = 3000;   // polling tiap 3 detik
+
+// ─── State ────────────────────────────────────────────────
+let currentMode     = 'AUTO';
+let trendChart      = null;
+
+// ─── Inisialisasi Chart.js ────────────────────────────────
+function initChart() {
+  const ctx = document.getElementById('trendChart').getContext('2d');
+  trendChart = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels: [],
+      datasets: [
+        {
+          label: 'Kelembapan Tanah (%)',
+          data: [],
+          borderColor: '#10B981',
+          backgroundColor: 'rgba(16,185,129,.1)',
+          borderWidth: 2.5,
+          tension: .4,
+          fill: true,
+          pointRadius: 4,
+          pointBackgroundColor: '#10B981',
+        },
+        {
+          label: 'Suhu (°C)',
+          data: [],
+          borderColor: '#F59E0B',
+          backgroundColor: 'rgba(245,158,11,.1)',
+          borderWidth: 2.5,
+          tension: .4,
+          fill: true,
+          pointRadius: 4,
+          pointBackgroundColor: '#F59E0B',
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { position: 'top', labels: { usePointStyle: true, padding: 20 } },
+        tooltip: {
+          backgroundColor: '#1E293B',
+          titleFont: { weight: '700' },
+          padding: 12,
+          cornerRadius: 10,
+        }
+      },
+      scales: {
+        x: { grid: { display: false }, ticks: { maxRotation: 45, font: { size: 11 } } },
+        y: { beginAtZero: true, grid: { color: '#F1F5F9' } }
+      }
+    }
+  });
+}
+
+// ─── Ambil Status Terkini ─────────────────────────────────
+async function fetchStatus() {
+  try {
+    const res  = await fetch(API_BASE + '/api/status');
+    const data = await res.json();
+
+    // === Sensor Cards ===
+    // Kelembapan
+    const soil = data.soil_moisture ?? 0;
+    document.getElementById('soilVal').textContent = soil.toFixed(1);
+    document.getElementById('soilBar').style.width = soil + '%';
+    const soilBar = document.getElementById('soilBar');
+    if (soil < 30) { soilBar.style.background = '#EF4444'; }
+    else if (soil < 60) { soilBar.style.background = '#F59E0B'; }
+    else { soilBar.style.background = '#10B981'; }
+    const soilBadge = document.getElementById('soilBadge');
+    if (soil < 30) { soilBadge.textContent = '🔴 Kering'; soilBadge.className = 'badge badge-red'; }
+    else if (soil < 60) { soilBadge.textContent = '🟡 Sedang'; soilBadge.className = 'badge badge-orange'; }
+    else { soilBadge.textContent = '🟢 Lembab'; soilBadge.className = 'badge badge-green'; }
+
+    // Suhu
+    const temp = data.temperature ?? 0;
+    document.getElementById('tempVal').textContent = temp.toFixed(1);
+    const tBadge = document.getElementById('tempBadge');
+    if (temp > 35) { tBadge.textContent = '🔥 Sangat Panas'; tBadge.className = 'badge badge-red'; }
+    else if (temp > 30) { tBadge.textContent = '☀️ Panas'; tBadge.className = 'badge badge-orange'; }
+    else if (temp > 20) { tBadge.textContent = '🌤️ Normal'; tBadge.className = 'badge badge-green'; }
+    else { tBadge.textContent = '❄️ Dingin'; tBadge.className = 'badge badge-blue'; }
+
+    // Tangki Air
+    const water = data.water_level ?? 0;
+    document.getElementById('waterVal').textContent = water.toFixed(1);
+    document.getElementById('tankLabel').textContent = water.toFixed(0) + '%';
+    const tankWater = document.getElementById('tankWater');
+    tankWater.style.height = water + '%';
+    if (water <= 15) { tankWater.classList.add('low'); } else { tankWater.classList.remove('low'); }
+
+    const cycles = data.remaining_cycles ?? 0;
+    document.getElementById('waterCycles').innerHTML =
+      `Sisa: <strong>${cycles}</strong> siklus (500ml/siklus)`;
+
+    // Anti-Dry Run
+    const dryBadge = document.getElementById('dryRunBadge');
+    if (data.anti_dry_run) {
+      dryBadge.textContent = '🚨 Anti-Dry Run AKTIF – Pompa Dimatikan!';
+      dryBadge.className   = 'badge badge-red';
+    } else {
+      dryBadge.textContent = '🛡️ Anti-Dry Run Siaga';
+      dryBadge.className   = 'badge badge-green';
+    }
+
+    // === ML Status Panel ===
+    const mlDec = data.ml_decision;
+    const mlEl  = document.getElementById('mlDecision');
+    mlEl.textContent = mlDec === 1 ? 'SIRAM' : 'TAHAN';
+    mlEl.style.color = mlDec === 1 ? '#10B981' : '#2563EB';
+
+    const pumpEl = document.getElementById('pumpStatus');
+    pumpEl.textContent = data.pump_status;
+    pumpEl.style.color = data.pump_status === 'ON' ? '#10B981' : '#EF4444';
+
+    document.getElementById('activeMode').textContent  = data.mode;
+    document.getElementById('activeMode').style.color  = data.mode === 'AUTO' ? '#10B981' : '#F59E0B';
+    document.getElementById('cyclesLeft').textContent   = cycles;
+    document.getElementById('mlAccBadge').textContent   = `Akurasi: ${data.ml_accuracy ?? '--'}%`;
+
+    // === Mode UI ===
+    currentMode = data.mode;
+    const sw    = document.getElementById('modeSwitch');
+    sw.checked  = currentMode === 'AUTO';
+    const ml    = document.getElementById('modeLabel');
+    ml.textContent = currentMode;
+    ml.className   = 'mode-label ' + (currentMode === 'AUTO' ? 'auto' : 'manual');
+
+    document.getElementById('controlBadge').textContent = `Mode: ${currentMode}`;
+    document.getElementById('btnPumpOn').disabled  = currentMode === 'AUTO';
+    document.getElementById('btnPumpOff').disabled = currentMode === 'AUTO';
+
+    // === Timestamp ===
+    document.getElementById('lastUpdate').textContent =
+      data.timestamp ? `Diperbarui: ${data.timestamp}` : 'Belum ada data';
+
+    // === Connection Indicator ===
+    const connDot   = document.getElementById('connDot');
+    const connLabel = document.getElementById('connLabel');
+    if (data.timestamp) {
+      connDot.style.background   = '#4ADE80';
+      connLabel.textContent      = 'ESP32 Live';
+    }
+
+  } catch (err) {
+    document.getElementById('connDot').style.background = '#EF4444';
+    document.getElementById('connLabel').textContent    = 'Offline';
+  }
+}
+
+// ─── Ambil Riwayat (History) ──────────────────────────────
+async function fetchHistory() {
+  try {
+    const res  = await fetch(API_BASE + '/api/history');
+    const rows = await res.json();
+    const tbody = document.getElementById('historyBody');
+
+    if (!rows.length) {
+      tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--text-sub);">Belum ada data riwayat</td></tr>';
+    } else {
+      tbody.innerHTML = rows.map(r => `
+        <tr>
+          <td>${r.id}</td>
+          <td>${r.timestamp}</td>
+          <td>${parseFloat(r.soil_moisture).toFixed(1)}</td>
+          <td>${parseFloat(r.temperature).toFixed(1)}</td>
+          <td>${parseFloat(r.water_level).toFixed(1)}</td>
+          <td><span class="badge ${r.mode==='AUTO'?'badge-green':'badge-orange'}">${r.mode}</span></td>
+          <td><span class="badge ${r.ml_decision==1?'badge-green':'badge-blue'}">${r.ml_decision==1?'SIRAM':'TAHAN'}</span></td>
+          <td><span class="${r.pump_status==='ON'?'pump-on':'pump-off'}">${r.pump_status}</span></td>
+        </tr>
+      `).join('');
+    }
+
+    // Update Chart
+    if (trendChart && rows.length) {
+      const sorted = [...rows].reverse();
+      trendChart.data.labels = sorted.map(r => {
+        const t = r.timestamp;
+        return typeof t === 'string' ? t.split(' ')[1] || t : t;
+      });
+      trendChart.data.datasets[0].data = sorted.map(r => parseFloat(r.soil_moisture));
+      trendChart.data.datasets[1].data = sorted.map(r => parseFloat(r.temperature));
+      trendChart.update('none');
+    }
+  } catch (err) {
+    console.error('History fetch error:', err);
+  }
+}
+
+// ─── Kontrol (Mode & Pompa) ──────────────────────────────
+async function sendControl(command) {
+  try {
+    const res  = await fetch(API_BASE + '/api/control', {
+      method:  'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body:    JSON.stringify({ command })
+    });
+    const data = await res.json();
+    if (data.error) { alert(data.error); }
+    else { fetchStatus(); }
+  } catch (err) {
+    alert('Gagal mengirim perintah: ' + err.message);
+  }
+}
+
+// Mode Switch Handler
+document.getElementById('modeSwitch').addEventListener('change', function() {
+  sendControl(this.checked ? 'AUTO' : 'MANUAL');
+});
+
+// ─── Retrain ML ──────────────────────────────────────────
+const csvInput   = document.getElementById('csvFile');
+const btnRetrain = document.getElementById('btnRetrain');
+const msgBox     = document.getElementById('retrainMsg');
+
+csvInput.addEventListener('change', () => {
+  btnRetrain.disabled = !csvInput.files.length;
+});
+
+// Drag & Drop
+const uploadArea = document.getElementById('uploadArea');
+uploadArea.addEventListener('dragover', e => { e.preventDefault(); uploadArea.style.borderColor = '#10B981'; });
+uploadArea.addEventListener('dragleave', () => { uploadArea.style.borderColor = ''; });
+uploadArea.addEventListener('drop', e => {
+  e.preventDefault();
+  uploadArea.style.borderColor = '';
+  if (e.dataTransfer.files.length) {
+    csvInput.files = e.dataTransfer.files;
+    btnRetrain.disabled = false;
+  }
+});
+
+async function retrainModel() {
+  if (!csvInput.files.length) return;
+
+  btnRetrain.disabled    = true;
+  btnRetrain.textContent = '⏳ Melatih...';
+  msgBox.style.display   = 'none';
+
+  const form = new FormData();
+  form.append('file', csvInput.files[0]);
+
+  try {
+    const res  = await fetch(API_BASE + '/api/retrain', { method: 'POST', body: form });
+    const data = await res.json();
+
+    msgBox.style.display = 'block';
+    if (data.error) {
+      msgBox.textContent  = '❌ ' + data.error;
+      msgBox.style.background = '#FEF2F2';
+      msgBox.style.color  = '#DC2626';
+    } else {
+      msgBox.textContent  = `✅ ${data.message} (Akurasi: ${data.accuracy}%)`;
+      msgBox.style.background = '#ECFDF5';
+      msgBox.style.color  = '#047857';
+      fetchStatus();
+    }
+  } catch (err) {
+    msgBox.style.display    = 'block';
+    msgBox.textContent      = '❌ Gagal: ' + err.message;
+    msgBox.style.background = '#FEF2F2';
+    msgBox.style.color      = '#DC2626';
+  } finally {
+    btnRetrain.disabled    = false;
+    btnRetrain.textContent = '🔄 Latih Ulang Model ML';
+  }
+}
+
+// ─── Polling & Init ──────────────────────────────────────
+document.addEventListener('DOMContentLoaded', () => {
+  initChart();
+  fetchStatus();
+  fetchHistory();
+  setInterval(() => { fetchStatus(); fetchHistory(); }, REFRESH_MS);
+});
+</script>
+</body>
+</html>
