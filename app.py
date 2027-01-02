@@ -2,7 +2,7 @@
 AgriSense – IoT Smart Garden  ·  Flask REST API Server
 =======================================================
 Backend utama yang menangani:
-  • Koneksi & CRUD ke MySQL (sensor_logs)
+  • Koneksi & CRUD ke MySQL (sensor_logs & system_state)
   • Machine Learning engine (DecisionTreeClassifier)
   • Upload CSV & retrain model
   • Endpoint telemetri ESP32 (Cirkit Designer & Hardware), dashboard, kontrol, & ekspor CSV
@@ -59,7 +59,7 @@ def add_cors_headers(response):
     return response
 
 # ═══════════════════════════════════════════════════════════
-# STATE GLOBAL (in-memory)
+# STATE GLOBAL (cache lokal, sumber utama di tabel system_state TiDB)
 # ═══════════════════════════════════════════════════════════
 ml_model       = None          # DecisionTreeClassifier instance
 ml_accuracy    = 0.0           # skor akurasi terakhir
@@ -86,6 +86,63 @@ def get_db():
     except MySQLError as e:
         print(f"[MySQL ERROR] {e}")
         return None
+
+
+# >>> NO. 2 MULAI DI SINI (di bawah get_db) <<<
+def load_state_from_conn(conn, include_latest_sensor: bool = False):
+    """Muat mode & perintah pompa manual dari TiDB (aman untuk Vercel serverless)."""
+    global current_mode, manual_pump, latest_data
+    cur = None
+    try:
+        cur = conn.cursor(dictionary=True, buffered=True)
+        cur.execute("SELECT mode, manual_pump FROM system_state WHERE id = 1")
+        row = cur.fetchone()
+        if row:
+            current_mode = row["mode"]
+            manual_pump = row["manual_pump"]
+
+        if include_latest_sensor:
+            cur.execute("SELECT * FROM sensor_logs ORDER BY id DESC LIMIT 1")
+            srow = cur.fetchone()
+            if srow:
+                ts = srow.get("timestamp")
+                if isinstance(ts, datetime.datetime):
+                    ts = ts.strftime("%Y-%m-%d %H:%M:%S")
+                latest_data["soil_moisture"] = float(srow["soil_moisture"])
+                latest_data["temperature"]   = float(srow["temperature"])
+                latest_data["water_level"]   = float(srow["water_level"])
+                latest_data["ml_decision"]   = int(srow["ml_decision"])
+                latest_data["pump_status"]   = srow["pump_status"]
+                latest_data["timestamp"]     = ts
+
+        latest_data["mode"] = current_mode
+    except MySQLError as e:
+        print(f"[DB] Load state gagal: {e}")
+    finally:
+        if cur:
+            cur.close()
+
+
+def save_state_with_conn(conn, mode: str, pump: str):
+    """Simpan mode & perintah pompa manual ke TiDB."""
+    cur = None
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            """INSERT INTO system_state (id, mode, manual_pump)
+               VALUES (1, %s, %s)
+               ON DUPLICATE KEY UPDATE
+                 mode = VALUES(mode),
+                 manual_pump = VALUES(manual_pump)""",
+            (mode, pump),
+        )
+        conn.commit()
+    except MySQLError as e:
+        print(f"[DB] Save state gagal: {e}")
+    finally:
+        if cur:
+            cur.close()
+# >>> NO. 2 SELESAI <<<
 
 # ═══════════════════════════════════════════════════════════
 # MACHINE LEARNING ENGINE
@@ -148,11 +205,11 @@ def index():
     return render_template("index.html")
 
 # ═══════════════════════════════════════════════════════════
-# API – TELEMETRI ESP32 (CIRKIT DESIGNER / HARDWARE)
+# API – TELEMETRI ESP32 (NO. 3a)
 # ═══════════════════════════════════════════════════════════
 @app.route("/api/sensor", methods=["POST", "OPTIONS"])
 def api_sensor():
-    """Menerima data sensor dari ESP32, jalankan ML, simpan ke MySQL."""
+    """Menerima data sensor dari ESP32, baca state web dari TiDB, jalankan ML, simpan log."""
     if request.method == "OPTIONS":
         return jsonify({"status": "ok"}), 200
 
@@ -166,24 +223,24 @@ def api_sensor():
     temp  = float(data.get("temperature", 0))
     water = float(data.get("water_level", 0))
 
-    # Prediksi ML
     decision = predict_siram(soil, temp)
 
-    # Tentukan status pompa
+    conn = get_db()
+    if conn:
+        load_state_from_conn(conn, include_latest_sensor=False)
+
+    # Tentukan status pompa setelah membaca mode & manual_pump terbaru dari TiDB
     if water <= WATER_LEVEL_SAFETY:
-        # Anti-Dry Run – paksa OFF
         pump = "OFF"
     elif current_mode == "AUTO":
         pump = "ON" if decision == 1 else "OFF"
     else:
-        # MANUAL – ikuti tombol dashboard
         pump = manual_pump
 
     now = datetime.datetime.now()
 
-    # Simpan ke MySQL
-    conn = get_db()
     if conn:
+        cur = None
         try:
             cur = conn.cursor()
             cur.execute(
@@ -197,9 +254,10 @@ def api_sensor():
         except MySQLError as e:
             print(f"[DB] Insert gagal: {e}")
         finally:
+            if cur:
+                cur.close()
             conn.close()
 
-    # Update cache
     latest_data = {
         "soil_moisture": soil,
         "temperature":   temp,
@@ -217,12 +275,26 @@ def api_sensor():
     })
 
 # ═══════════════════════════════════════════════════════════
-# API – DASHBOARD STATUS
+# API – DASHBOARD STATUS (NO. 3b)
 # ═══════════════════════════════════════════════════════════
 @app.route("/api/status", methods=["GET"])
 def api_status():
-    """Kirim status terkini ke frontend dashboard."""
+    """Kirim status terkini ke frontend dashboard (tersinkron dari TiDB)."""
+    conn = get_db()
+    if conn:
+        try:
+            load_state_from_conn(conn, include_latest_sensor=True)
+        finally:
+            conn.close()
+
     water = latest_data["water_level"]
+    if water <= WATER_LEVEL_SAFETY:
+        latest_data["pump_status"] = "OFF"
+    elif current_mode == "AUTO":
+        latest_data["pump_status"] = "ON" if latest_data["ml_decision"] == 1 else "OFF"
+    else:
+        latest_data["pump_status"] = manual_pump
+
     volume = water / 100.0 * TANK_CAPACITY_ML
     remaining_cycles = math.floor(volume / CYCLE_VOLUME_ML)
 
@@ -236,7 +308,7 @@ def api_status():
     })
 
 # ═══════════════════════════════════════════════════════════
-# API – RIWAYAT (MySQL)
+# API – RIWAYAT (MySQL) — TETAP UTUH
 # ═══════════════════════════════════════════════════════════
 @app.route("/api/history", methods=["GET"])
 def api_history():
@@ -262,12 +334,12 @@ def api_history():
         conn.close()
 
 # ═══════════════════════════════════════════════════════════
-# API – KONTROL (Mode & Pompa)
+# API – KONTROL (Mode & Pompa) (NO. 3c)
 # ═══════════════════════════════════════════════════════════
 @app.route("/api/control", methods=["POST"])
 def api_control():
-    """Terima perintah kontrol dari dashboard."""
-    global current_mode, manual_pump
+    """Terima perintah kontrol dari dashboard dan simpan permanen ke TiDB."""
+    global current_mode, manual_pump, latest_data
 
     data = request.get_json(force=True, silent=True)
     if not data:
@@ -275,26 +347,50 @@ def api_control():
 
     cmd = data.get("command", "").upper()
 
-    if cmd == "AUTO":
-        current_mode = "AUTO"
-        # Langsung hitung ulang status pompa berdasarkan data terakhir
-        if latest_data["water_level"] <= WATER_LEVEL_SAFETY:
-            latest_data["pump_status"] = "OFF"
+    conn = get_db()
+    try:
+        if conn:
+            load_state_from_conn(conn, include_latest_sensor=True)
+
+        has_sensor_data = latest_data["timestamp"] is not None
+        tank_is_dry = has_sensor_data and (latest_data["water_level"] <= WATER_LEVEL_SAFETY)
+        warning = None
+
+        if cmd == "AUTO":
+            current_mode = "AUTO"
+            if latest_data["water_level"] <= WATER_LEVEL_SAFETY:
+                effective_pump = "OFF"
+            else:
+                effective_pump = "ON" if latest_data["ml_decision"] == 1 else "OFF"
+        elif cmd == "MANUAL":
+            current_mode = "MANUAL"
+            effective_pump = "OFF" if tank_is_dry else manual_pump
+        elif cmd in ("ON", "OFF"):
+            if current_mode != "MANUAL":
+                return jsonify({"error": "Tombol ON/OFF hanya tersedia di Mode Manual"}), 403
+            if cmd == "ON" and tank_is_dry:
+                manual_pump = "OFF"
+                effective_pump = "OFF"
+                warning = "Air tangki <= 15%, Anti-Dry Run memaksa pompa OFF"
+            else:
+                manual_pump = cmd
+                effective_pump = cmd
         else:
-            latest_data["pump_status"] = "ON" if latest_data["ml_decision"] == 1 else "OFF"
-    elif cmd == "MANUAL":
-        current_mode = "MANUAL"
-        latest_data["pump_status"] = manual_pump
-    elif cmd in ("ON", "OFF"):
-        if current_mode != "MANUAL":
-            return jsonify({"error": "Tombol ON/OFF hanya tersedia di Mode Manual"}), 403
-        manual_pump = cmd
-        latest_data["pump_status"] = cmd
-    else:
-        return jsonify({"error": f"Perintah tidak dikenal: {cmd}"}), 400
+            return jsonify({"error": f"Perintah tidak dikenal: {cmd}"}), 400
+
+        if conn:
+            save_state_with_conn(conn, current_mode, manual_pump)
+    finally:
+        if conn:
+            conn.close()
 
     latest_data["mode"] = current_mode
-    return jsonify({"mode": current_mode, "pump": latest_data["pump_status"]})
+    latest_data["pump_status"] = effective_pump
+
+    resp = {"mode": current_mode, "pump": effective_pump}
+    if warning:
+        resp["warning"] = warning
+    return jsonify(resp)
 
 # ═══════════════════════════════════════════════════════════
 # API – UPLOAD CSV & RETRAIN
